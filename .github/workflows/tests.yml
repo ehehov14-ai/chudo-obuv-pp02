@@ -1,0 +1,39 @@
+name: Проверка приложения
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PGHOST: 127.0.0.1
+      PGPORT: "55432"
+      PGUSER: postgres
+      PGDATABASE: chudo_obuv
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Установить зависимости
+        run: python -m pip install -r requirements.txt
+      - name: Проверить SQLite
+        run: python -m unittest discover -s tests -v
+      - name: Запустить PostgreSQL и проверить приложение
+        env:
+          CHUDO_TEST_POSTGRES: "1"
+        run: |
+          PGPASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::${PGPASSWORD}"
+          export PGPASSWORD
+          docker compose up -d --wait db
+          python -c 'from src.store import order_store
+          assert order_store().authenticate("admin")["role"] == "admin"'
+          python -m unittest discover -s tests -v
